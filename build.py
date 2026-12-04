@@ -58,6 +58,28 @@ def usd(p, c): return p if c == "USD" else (p / FX["usdcad"] if FX["usdcad"] els
 def slug(s): return re.sub(r"[^a-z0-9]+", "-", (s or "").lower()).strip("-")
 def cslug(c): return slug((c or "").replace("+", " plus "))  # "P28+" must not share a URL with "P28"
 def money(p, c): return f"${p:,.2f} {c}"
+
+# Stylized line names, applied only at render time. Slugs and stored model strings stay as-is.
+_MODEL_STYLE = (
+    (re.compile(r"\bHzrdus\b", re.I), "HZRDUS"),
+    (re.compile(r"\bAg5nt\b", re.I), "AG5NT"),
+)
+
+def display_model(model):
+    """Catalog model with official line capitalization."""
+    m = model or ""
+    for pat, repl in _MODEL_STYLE:
+        m = pat.sub(repl, m)
+    return m
+
+def display_name(brand, model):
+    """Full display name without repeating the brand when the model already starts with it."""
+    b = (brand or "").strip()
+    m = display_model(model)
+    if b and (m.lower() == b.lower() or m.lower().startswith(b.lower() + " ")):
+        return m
+    return " ".join(p for p in (b, m) if p)
+
 def aff(store, url):
     t = AFF.get(store) or ""
     return t.replace("{url_enc}", urllib.parse.quote(url, safe="")).replace("{url}", url) if t else url
@@ -97,12 +119,12 @@ def stick_about(s, b, m):
         if not url or "twigdeals.com" in url: continue
         srcs.append(f'<a href="{e(url)}" rel="noopener">{e(label)}</a>')
     src_p = f'<p class="sources">Sources: {", ".join(srcs)}.</p>' if srcs else ""
-    return (f'<section class="prose stick-about"><h2>About the {e(b)} {e(m)}</h2>'
+    return (f'<section class="prose stick-about"><h2>About the {e(display_name(b, m))}</h2>'
             f'<p>{e(note["body"])}</p>{src_p}</section>')
 
 def offer_phrase(v):
     if not v: return None
-    return (f'<a href="/sticks/{e(v["model_slug"])}/">{e(v["brand"])} {e(v["model"])}</a> at '
+    return (f'<a href="/sticks/{e(v["model_slug"])}/">{e(display_name(v["brand"], v["model"]))}</a> at '
             f'<b>${v["price"]:,.2f} {v["currency"]}</b> ({e(STORE_NAMES[v["store"]])})')
 
 def offer_pair(usd_v, cad_v):
@@ -467,7 +489,7 @@ def ps_li(x, names):
             f'<a class="go" rel="{rel}" href="{e(x["link"])}" aria-label="View at {e(x["store_name"])}">View →</a></li>')
 
 def prostock_page(PS, models):
-    names = {s: f"{b} {m}" for s, b, m in models}
+    names = {s: display_name(b, m) for s, b, m in models}
     opts = lambda vals: "".join(f'<option value="{e(v)}">{e(l)}</option>' for v, l in vals)
     cnt = lambda key: defaultdict(int, {k: sum(1 for x in PS if x[key] == k) for k in {x[key] for x in PS}})
     curves = sorted(k for k, n in cnt("rcurve").items() if k and n >= 3)
@@ -510,7 +532,7 @@ def write_black_friday(live, last_ts, upd, hist):
         basis_h = f'<span class="bf-basis">{e(basis)}</span>' if basis else ""
         pct = v.get(pct_key) or 0
         badge = f'<span class="drop">−{pct}%</span>' if pct else '<span class="drop zero">—</span>'
-        return f"""<li class="deal" data-r="{REG[v['currency']]}">{badge}<div class="d-name"><span class="brand">{e(v["brand"])}</span><a href="/sticks/{v["model_slug"]}/">{e(v["model"])}</a><span class="spec">{e(spec)}</span></div>
+        return f"""<li class="deal" data-r="{REG[v['currency']]}">{badge}<div class="d-name"><span class="brand">{e(v["brand"])}</span><a href="/sticks/{v["model_slug"]}/">{e(display_model(v["model"]))}</a><span class="spec">{e(spec)}</span></div>
 <div class="d-store">{e(STORE_NAMES[v["store"]])}</div><div class="d-spark">{spark([x["price"] for x in hist[v["id"]]])}</div>
 <div class="d-price"><b>{v["price"]:,.2f}</b><small>{v["currency"]}</small>{was}{basis_h}</div><a class="go" rel="sponsored nofollow" href="{e(aff(v["store"], v["url"]))}" aria-label="View at {e(STORE_NAMES[v["store"]])}">View →</a></li>"""
 
@@ -580,7 +602,7 @@ def write_black_friday(live, last_ts, upd, hist):
             "@type": "ListItem", "position": i,
             "item": {
                 "@type": "Product",
-                "name": f"{v['brand']} {v['model']}",
+                "name": display_name(v["brand"], v["model"]),
                 "url": f"https://twigdeals.com/sticks/{v['model_slug']}/",
                 "offers": {
                     "@type": "Offer",
@@ -652,7 +674,7 @@ def main():
     models = defaultdict(list)
     for v in live_all: models[(v["model_slug"], v["brand"], v["model"])].append(v)
     PS = load_prostock(db, live_all)
-    MODEL_NAMES = {k[0]: f"{k[1]} {k[2]}" for k in models}
+    MODEL_NAMES = {k[0]: display_name(k[1], k[2]) for k in models}
     ps_by_model = defaultdict(list)
     for x in PS:
         if x["model_slug"]: ps_by_model[x["model_slug"]].append(x)
@@ -663,7 +685,7 @@ def main():
         spec = " · ".join(filter(None,[v["size"] and v["size"][:3].upper()+".",v["curve"],(v["flex"] and v["flex"]+" flex"),v["hand"] and v["hand"][0]+"H"]))
         was = f'<s>{v["compare_at"]:,.2f}</s>' if v["compare_at"] and v["compare_at"]>v["price"] else ""
         badge = f'<span class="drop">−{v["drop_pct"]}%</span>' if v["drop_pct"] else '<span class="drop zero">—</span>'
-        return f"""<li class="deal" data-r="{REG[v['currency']]}">{badge}<div class="d-name"><span class="brand">{e(v["brand"])}</span><a href="/sticks/{v["model_slug"]}/">{e(v["model"])}</a><span class="spec">{e(spec)}</span></div>
+        return f"""<li class="deal" data-r="{REG[v['currency']]}">{badge}<div class="d-name"><span class="brand">{e(v["brand"])}</span><a href="/sticks/{v["model_slug"]}/">{e(display_model(v["model"]))}</a><span class="spec">{e(spec)}</span></div>
 <div class="d-store">{e(STORE_NAMES[v["store"]])}</div><div class="d-spark">{spark([x["price"] for x in hist[v["id"]]])}</div>
 <div class="d-price"><b>{v["price"]:,.2f}</b><small>{v["currency"]}</small>{was}</div><a class="go" rel="sponsored nofollow" href="{e(aff(v["store"],v["url"]))}" aria-label="View at {e(STORE_NAMES[v["store"]])}">View →</a></li>"""
 
@@ -701,7 +723,7 @@ def main():
 <section class="w block"><div class="sec-head"><h2>This week's biggest drops</h2><p>Best in-stock cut per model, new sticks only. % is vs. the 7-day high or the store's own list price.</p></div>
 {rsw(deals_ol(top, "No drops of 10%+ right now."), deals_ol(top_for("ca"), "No Canadian stores have a 10%+ drop right now."), deals_ol(top_for("us"), "No US stores have a 10%+ drop right now."))}</section>
 <section class="w block split"><div><div class="sec-head"><h2>Shop your spec</h2><p>Pick the curve and flex you already play.</p></div><div class="chips">{"".join(f'<a href="{p}">{e(t)}</a>' for p,t in POPULAR[:18])}</div></div>
-<div><div class="sec-head"><h2>Every model</h2></div><ul class="index">{"".join(f'<li><a href="/sticks/{s}/"><span>{e(b)}</span> {e(m)}</a></li>' for s,b,m in sorted(models, key=lambda k:(k[1],k[2])))}</ul></div></section>"""
+<div><div class="sec-head"><h2>Every model</h2></div><ul class="index">{"".join(f'<li><a href="/sticks/{s}/"><span>{e(b)}</span> {e(display_model(m))}</a></li>' for s,b,m in sorted(models, key=lambda k:(k[1],k[2])))}</ul></div></section>"""
     home_ld = ld({"@context": "https://schema.org", "@graph": [
         {"@type": "WebSite", "@id": "https://twigdeals.com/#website", "name": SITE, "url": "https://twigdeals.com/", "description": "Hockey stick price tracker: current and lowest-ever prices by curve, flex and hand at " + str(len(STORES)) + " stores.", "publisher": {"@id": "https://twigdeals.com/#org"}, "inLanguage": "en"},
         {"@type": "Organization", "@id": "https://twigdeals.com/#org", "name": SITE, "url": "https://twigdeals.com/", "logo": "https://twigdeals.com/icon-512.png", "sameAs": [BEEHIIV_BASE_URL]}]})
@@ -722,7 +744,7 @@ def main():
     # Stick index + pages
     def froms(vl, c): return min((v["price"] for v in vl if v["available"] and v["currency"]==c and not v["pro_stock"]), default=None)
     def regs(vl): return " ".join(sorted({REG[v["currency"]] for v in vl}))
-    idx_rows = "".join(f'''<tr data-has="{regs(vl)}"><td class="brand-c">{e(b)}</td><td><a href="/sticks/{s}/">{e(m)}</a></td><td class="num">{len(vl)}</td><td class="num"><span class="ro-all">{sum(1 for v in vl if v["available"])}</span><span class="ro-ca">{sum(1 for v in vl if v["available"] and v["currency"]=="CAD")}</span><span class="ro-us">{sum(1 for v in vl if v["available"] and v["currency"]=="USD")}</span></td>
+    idx_rows = "".join(f'''<tr data-has="{regs(vl)}"><td class="brand-c">{e(b)}</td><td><a href="/sticks/{s}/">{e(display_model(m))}</a></td><td class="num">{len(vl)}</td><td class="num"><span class="ro-all">{sum(1 for v in vl if v["available"])}</span><span class="ro-ca">{sum(1 for v in vl if v["available"] and v["currency"]=="CAD")}</span><span class="ro-us">{sum(1 for v in vl if v["available"] and v["currency"]=="USD")}</span></td>
 <td class="num">{" / ".join(f'<span data-r="{REG[c]}">{p:,.2f} {c}</span>' for c,p in sorted({c: froms(vl, c) for c in ("USD","CAD")}.items()) if p) or "—"}</td></tr>'''
         for (s, b, m), vl in sorted(models.items(), key=lambda kv: (kv[0][1], kv[0][2])))
     write("/sticks/", page(f"All tracked hockey sticks | {SITE}", f'''<div class="w page"><p class="kicker">The index</p><h1>Every stick we track</h1><p class="lede">{len(models)} current models from Bauer, CCM, Warrior, True and Sherwood.</p>
@@ -766,16 +788,16 @@ def main():
           return f'<dl class="figs">{figs}</dl>' if vl else f'<p class="empty">{"No stores carry this right now."}</p>'
         fxnote = f"CAD prices converted at the Bank of Canada rate of {FX['usdcad']:.4f} ({FX['date']})." if FX["usdcad"] else ""
         ph = PHOTOS.get(s)
-        photo = (f'<figure class="photo"><img src="{ph["file"]}" alt="{e(b)} {e(m)} hockey stick" width="{ph["w"]}" height="{ph["h"]}" loading="lazy" decoding="async">'
+        photo = (f'<figure class="photo"><img src="{ph["file"]}" alt="{e(display_name(b, m))} hockey stick" width="{ph["w"]}" height="{ph["h"]}" loading="lazy" decoding="async">'
                  f'<figcaption>Product photo: {e(STORE_NAMES[ph["store"]])}</figcaption></figure>') if ph else ""
-        body = f'''<div class="w page"><p class="crumb"><a href="/sticks/">Sticks</a> / {e(b)}</p><div class="{'phead has-photo' if ph else 'phead'}"><div><p class="kicker">{e(b)}</p><h1>{e(m)}</h1>
+        body = f'''<div class="w page"><p class="crumb"><a href="/sticks/">Sticks</a> / {e(b)}</p><div class="{'phead has-photo' if ph else 'phead'}"><div><p class="kicker">{e(b)}</p><h1>{e(display_model(m))}</h1>
 <p class="lede">Tracking {sum(1 for v in vl if not v["pro_stock"])} retail variants at {", ".join(stores) or "no retail store right now"}. New sticks and pro stock are kept separate, and lowest-ever counts new sticks only. {fxnote}</p>{ps_link(s, ps_by_model)}</div>{photo}</div>
 {rsw(figs_for(vl), figs_for([v for v in vl if v["currency"]=="CAD"]).replace("No stores", "No Canadian stores"), figs_for([v for v in vl if v["currency"]=="USD"]).replace("No stores", "No US stores"))}<h2 class="h2">Price history</h2>{chart(series)}<h2 class="h2">Every variant: senior first, cheapest in stock first</h2>
 <div class="tw"><table><thead><tr><th>Store</th><th>Size</th><th>Curve</th><th class="num">Flex</th><th>Hand</th><th class="num">Price</th><th class="num">Low</th><th>Stock</th><th></th></tr></thead><tbody>{tr}</tbody></table></div>
 {stick_about(s, b, m)}{ds_box(anchor=True)}</div>'''
         note = STICK_NOTES.get(s) or {}
-        desc = note.get("description") or f"Current and lowest-ever prices for the {b} {m} hockey stick by curve, flex and hand."
-        title = note.get("title") or f"{b} {m} price tracker: lowest price by curve & flex | {SITE}"
+        desc = note.get("description") or f"Current and lowest-ever prices for the {display_name(b, m)} hockey stick by curve, flex and hand."
+        title = note.get("title") or f"{display_name(b, m)} price tracker: lowest price by curve & flex | {SITE}"
         new = [v for v in vl if not v["pro_stock"]]
         # One Offer per store: its cheapest new (non-pro-stock) variant. Currency as the store lists it.
         per = {}
@@ -787,7 +809,7 @@ def main():
             o = {"@type": "Offer", "price": f'{v["price"]:.2f}', "priceCurrency": v["currency"], "url": v["url"], "seller": {"@type": "Organization", "name": STORE_NAMES[v["store"]]}, "itemCondition": "https://schema.org/NewCondition"}
             if v["available"] is not None: o["availability"] = "https://schema.org/" + ("InStock" if v["available"] else "OutOfStock")
             offers.append(o)
-        prod = {"@context": "https://schema.org", "@type": "Product", "name": f"{b} {m} hockey stick", "brand": {"@type": "Brand", "name": b}, "url": f"https://twigdeals.com/sticks/{s}/", "description": note.get("body") or desc}
+        prod = {"@context": "https://schema.org", "@type": "Product", "name": f"{display_name(b, m)} hockey stick", "brand": {"@type": "Brand", "name": b}, "url": f"https://twigdeals.com/sticks/{s}/", "description": note.get("body") or desc}
         if ph: prod["image"] = "https://twigdeals.com" + ph["file"]
         curs = {o["priceCurrency"] for o in offers}
         if len(curs) == 1 and offers:

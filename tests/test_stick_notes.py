@@ -65,6 +65,19 @@ class StickNotes(unittest.TestCase):
         self.assertIn("$69.95 CAD", html)
         self.assertIn("/sticks/b/", html)
 
+    def test_display_name_avoids_brand_duplication_and_styles_lines(self):
+        self.assertEqual(build.display_name("Bauer", "Bauer X"), "Bauer X")
+        self.assertEqual(build.display_name("Bauer", "Bauer X 900"), "Bauer X 900")
+        self.assertEqual(build.display_name("True", "Hzrdus 9X4"), "True HZRDUS 9X4")
+        self.assertEqual(build.display_name("True", "Hzrdus 7X5"), "True HZRDUS 7X5")
+        self.assertEqual(build.display_name("Bauer", "Ag5nt Proto R"), "Bauer AG5NT Proto R")
+        self.assertEqual(build.display_name("Bauer", "Vapor FlyLite"), "Bauer Vapor FlyLite")
+        self.assertEqual(build.display_model("Hzrdus 9X4"), "HZRDUS 9X4")
+        self.assertEqual(build.display_model("Bauer X"), "Bauer X")
+        # slugs are unchanged
+        self.assertEqual(build.slug("Bauer Bauer X"), "bauer-bauer-x")
+
+
 
 if __name__ == "__main__":
     unittest.main()
