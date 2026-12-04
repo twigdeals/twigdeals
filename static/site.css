@@ -130,3 +130,12 @@ html.bf-over .nav-bf,html.bf-over .bf-banner{display:none!important}
 .ds-box,.nl{scroll-margin-top:120px}
 .ds-box-in{grid-template-columns:1fr}
 }
+
+/* Stick-page write-ups and buying guides */
+.stick-about{margin-top:var(--s6);padding-top:var(--s5);border-top:2px solid var(--ink);max-width:760px}
+.stick-about h2{margin:0 0 var(--s3)}
+.prose .sources,.stick-about .sources{font-size:14px;color:var(--mute);margin-top:var(--s3)}
+.prose .tw{max-height:none;margin:var(--s3) 0 var(--s5)}
+.prose ol,.prose ul{padding-left:1.25em;margin:var(--s3) 0 var(--s4)}
+.prose li{margin:0 0 var(--s2)}
+@media (max-width:860px){.prose table td,.prose table th{display:table-cell!important;white-space:normal}}

@@ -15,6 +15,7 @@ STOCK_UNKNOWN = {"sourceforsports", "sportsexcellence"}  # stock flags not trust
 ROOT = Path(__file__).resolve().parent
 OUT = ROOT / "dist"
 AFF = json.load(open(ROOT / "data/affiliates.json"))
+STICK_NOTES = json.loads((ROOT / "data/stick_notes.json").read_text()) if (ROOT / "data/stick_notes.json").exists() else {}
 # id, display name, home page, currency the store lists in. Order = order on the About page and footer.
 STORES = [
     ("bauer", "Bauer.com", "https://www.bauer.com", "USD"),
@@ -64,6 +65,119 @@ def norm_curve(c):
     if not c: return None
     c = re.sub(r"\s*\(.*\)", "", c).strip().upper().replace("1/4", "").replace("+", "+")
     return c
+
+def confirmed_new(vs):
+    """Retail variants confirmed in stock by the latest run (excludes pro stock)."""
+    return [v for v in vs if v.get("available") and not v.get("pro_stock")]
+
+def cheapest(vs, currency=None):
+    vs = confirmed_new(vs)
+    if currency:
+        vs = [v for v in vs if v["currency"] == currency]
+    return min(vs, key=lambda v: v["price"]) if vs else None
+
+def filter_variants(vs, size=None, flex=None, curve=None, model_slug=None):
+    want_curve = norm_curve(curve) if curve else None
+    want_flex = str(flex) if flex is not None else None
+    out = []
+    for v in vs:
+        if size and v.get("size") != size: continue
+        if want_flex and (v.get("flex") or "").strip() != want_flex: continue
+        if want_curve and v.get("curve_n") != want_curve: continue
+        if model_slug and v.get("model_slug") != model_slug: continue
+        out.append(v)
+    return out
+
+def stick_about(s, b, m):
+    note = STICK_NOTES.get(s)
+    if not note or not note.get("body"): return ""
+    srcs = []
+    for src in note.get("sources") or []:
+        url, label = src.get("url") or "", src.get("label") or src.get("url") or ""
+        if not url or "twigdeals.com" in url: continue
+        srcs.append(f'<a href="{e(url)}" rel="noopener">{e(label)}</a>')
+    src_p = f'<p class="sources">Sources: {", ".join(srcs)}.</p>' if srcs else ""
+    return (f'<section class="prose stick-about"><h2>About the {e(b)} {e(m)}</h2>'
+            f'<p>{e(note["body"])}</p>{src_p}</section>')
+
+def offer_phrase(v):
+    if not v: return None
+    return (f'<a href="/sticks/{e(v["model_slug"])}/">{e(v["brand"])} {e(v["model"])}</a> at '
+            f'<b>${v["price"]:,.2f} {v["currency"]}</b> ({e(STORE_NAMES[v["store"]])})')
+
+def offer_pair(usd_v, cad_v):
+    bits = [p for p in (offer_phrase(usd_v), offer_phrase(cad_v)) if p]
+    return " and ".join(bits) if bits else "no confirmed in-stock listings right now"
+
+def curve_link(combos, curve, flex, size, label):
+    key = (norm_curve(curve), str(flex), size)
+    if key in combos:
+        return f'<a href="/curves/{cslug(curve)}-{flex}-flex-{slug(size)}/">{e(label)}</a>'
+    return e(label)
+
+def kids_flex_guide(live, combos, upd):
+    def prices(size=None, flex=None, curve=None, model_slug=None):
+        vs = filter_variants(live, size=size, flex=flex, curve=curve, model_slug=model_slug)
+        return offer_pair(cheapest(vs, "USD"), cheapest(vs, "CAD"))
+    yth20 = curve_link(combos, "P92", 20, "Youth", "P92 20 flex Youth")
+    jr30 = curve_link(combos, "P92", 30, "Junior", "P92 30 flex Junior")
+    jr40 = curve_link(combos, "P29", 40, "Junior", "P29 40 flex Junior")
+    jr50 = curve_link(combos, "P29", 50, "Junior", "P29 50 flex Junior")
+    int55 = curve_link(combos, "P29", 55, "Intermediate", "P29 55 flex Intermediate")
+    int65 = curve_link(combos, "P92", 65, "Intermediate", "P92 65 flex Intermediate")
+    return f"""<article class="w page prose"><p class="kicker">Buying guide</p><h1>What flex hockey stick should my kid use?</h1>
+<p class="lede">Start near half your player&rsquo;s body weight in pounds, then drop 5 to 15 flex points if they are still building shooting form or if you plan to cut the stick down. A 70-pound skater rarely gets the best shot from a 35-flex stick once three inches are sawed off the top; a 20- or 30-flex stick bends on contact and teaches proper weight transfer.</p>
+<p>Flex measures the pound-force needed to bend a stick shaft one inch at stock length. Lower numbers flex more easily for lighter skaters; higher numbers stay stiffer for heavier players and slap shots.</p>
+<h2>The half-body-weight rule</h2>
+<p>Both Bauer and Ice Warehouse recommend half body weight as the starting point for stick flex, and Ice Warehouse notes that most players perform better 10 to 15 flex points softer than half their weight so they can load the shaft properly. For kids, leaning softer is almost always right.</p>
+<p>Three adjustments matter most:</p>
+<ul>
+<li><b>Skill and form.</b> Beginners and younger house-league players do not yet lean heavily into their bottom hand on wrist shots. Dropping 5 to 10 points below half weight helps them feel the shaft load and lift the puck.</li>
+<li><b>Cutting length.</b> Shortening a shaft makes it stiffer by roughly 3 to 5 flex points per inch removed. Factor that in before buying if you know you will trim the stick.</li>
+<li><b>Position and shot type.</b> Young defensemen who take point shots or use a slightly longer stick can sit closer to full half-weight. Forwards playing a shorter stick for puck control usually do better staying softer.</li>
+</ul>
+<h2>Flex chart by age, size, and weight</h2>
+<p>Exact stock lengths vary slightly by brand, so check individual stick listings before ordering. The ranges below reflect standard manufacturer and retailer sizing charts across youth, junior, intermediate and senior tiers.</p>
+<div class="tw"><table><thead><tr><th>Size tier</th><th>Typical age</th><th>Player height</th><th>Player weight</th><th>Stock length</th><th>Standard flexes</th></tr></thead>
+<tbody>
+<tr><td>Youth</td><td>Up to 7</td><td>Up to 4&prime;0&Prime;</td><td>Up to 60 lbs</td><td>43&Prime;&ndash;47&Prime;</td><td>15, 20, 30</td></tr>
+<tr><td>Junior</td><td>6&ndash;12</td><td>3&prime;9&Prime;&ndash;5&prime;2&Prime;</td><td>50&ndash;120 lbs</td><td>48&Prime;&ndash;54&Prime;</td><td>30, 35, 40, 50</td></tr>
+<tr><td>Intermediate</td><td>11&ndash;16</td><td>4&prime;6&Prime;&ndash;5&prime;10&Prime;</td><td>90&ndash;145 lbs</td><td>55&Prime;&ndash;60&Prime;</td><td>55, 60, 63, 65, 70</td></tr>
+<tr><td>Senior</td><td>14+</td><td>5&prime;5&Prime;+</td><td>120 lbs+</td><td>59&Prime;&ndash;63&Prime;</td><td>60, 65, 70, 75, 77, 80, 85, 87, 95+</td></tr>
+</tbody></table></div>
+<p>Two quick fit checks confirm the tier. Standing in shoes with the stick toe on the floor, the top should hit near the player&rsquo;s nose; on skates, it should land between the chin and bottom lip. When a 100-pound, 5&prime;1&Prime; player sits between junior 50 flex and intermediate 55 flex, check shaft thickness too: junior shafts are narrower for smaller hands, while intermediate shafts step up in diameter.</p>
+<h2>How cutting and extensions change flex</h2>
+<p>Every composite stick&rsquo;s rated flex applies only at factory length. Cutting the shaft shortens the lever arm, making the stick stiffer by roughly 3 to 5 flex points per inch removed:</p>
+<ul>
+<li>Cutting <b>1 inch</b> adds roughly 3&ndash;5 flex (a 40-flex junior plays near 43&ndash;45).</li>
+<li>Cutting <b>2 inches</b> adds roughly 6&ndash;10 flex (a 40-flex junior plays near 46&ndash;50).</li>
+<li>Cutting <b>3 inches</b> adds roughly 9&ndash;15 flex (a 50-flex junior plays near 59&ndash;65).</li>
+</ul>
+<p>Most Bauer, CCM and Warrior sticks print a cut-line flex guide near the butt end so you can read the new rating directly on the shaft. Adding a composite or wood end plug does the opposite: extending a stick lengthens the lever and softens effective flex by roughly 3 to 5 points per inch added, while adding a bit of weight at the top hand.</p>
+<h2>Kick point basics for kids</h2>
+<p>Kick point is where the shaft bends most when loaded:</p>
+<ul>
+<li><b>Low-kick sticks</b> (Bauer Vapor, CCM Ribcor Trigger, Warrior Covert, True HZRDUS) flex close to the blade, loading with shorter hand travel for quick wrist and snap shots. This is usually the easiest profile for kids and developing shooters to bend.</li>
+<li><b>Hybrid-kick sticks</b> (CCM Jetspeed, Warrior Alpha, Bauer Pulse Fusion) adapt to hand placement for quick snapshots plus stability on fuller windups.</li>
+<li><b>Mid-kick sticks</b> (Bauer Nexus, CCM Tacks) flex higher in the middle of the shaft for heavier slap shots and one-timers, generally suiting older intermediate and senior players.</li>
+</ul>
+<h2>Common parent mistakes</h2>
+<ol>
+<li><b>Buying &ldquo;room to grow&rdquo; and cutting four inches off.</b> Cutting a 54-inch, 50-flex junior stick down to 50 inches pushes its real flex past 60&mdash;too stiff for an 80-pound kid to bend. Size to current height and weight.</li>
+<li><b>Picking flex by age instead of weight.</b> Two 11-year-olds on the same team can differ by 40 pounds. Use body weight and height first.</li>
+<li><b>Equating stiffness with shot speed.</b> A stiffer shaft only hits harder if the skater can bend it. An overly stiff stick slows down a kid&rsquo;s wrist shot.</li>
+<li><b>Overbuying flagships during a growth spurt.</b> Top-end $200&ndash;$360 junior and intermediate sticks save 25 to 50 grams, while mid-tier or prior-year clearance models deliver the right flex at half the price.</li>
+</ol>
+<h2>Live youth, junior and intermediate prices on Twig Deals</h2>
+<p>Instead of paying full MSRP as your player moves up a flex each year, you can compare live in-stock deals by flex and curve on Twig Deals. Prices below are the lowest confirmed in-stock listings Twig Deals is tracking as of {upd:%b %-d, %Y, %-I:%M %p} ET. Confirm final currency, hand and stock on the store page before buying.</p>
+<ul>
+<li><b>Youth (15&ndash;20 flex).</b> {yth20} starts at {prices(size="Youth", flex=20, curve="P92")}, while older-season <a href="/sticks/warrior-covert-qr6-pro/">Warrior Covert QR6 Pro</a> youth 20-flex is {prices(size="Youth", flex=20, model_slug="warrior-covert-qr6-pro")} and <a href="/sticks/true-hzrdus-9x4/">True HZRDUS 9X4</a> youth is {prices(size="Youth", model_slug="true-hzrdus-9x4")}.</li>
+<li><b>Junior (30&ndash;50 flex).</b> <a href="/sticks/true-hzrdus-9x4/">True HZRDUS 9X4</a> junior drops to {prices(size="Junior", model_slug="true-hzrdus-9x4")}. By curve, {jr30} starts at {prices(size="Junior", flex=30, curve="P92")}; {jr40} starts at {prices(size="Junior", flex=40, curve="P29")}; and {jr50} starts at {prices(size="Junior", flex=50, curve="P29")}.</li>
+<li><b>Intermediate (55&ndash;65 flex).</b> <a href="/sticks/bauer-bauer-x/">Bauer X</a> intermediate starts at {prices(size="Intermediate", model_slug="bauer-bauer-x")}. In common curves, {int55} starts at {prices(size="Intermediate", flex=55, curve="P29")}, while {int65} starts at {prices(size="Intermediate", flex=65, curve="P92")}. Browse all combinations on the <a href="/curves/">curve + flex index</a>.</li>
+</ul>
+<h2>Sources</h2>
+<p>Bauer Hockey, <a href="https://www.bauer.com/blogs/learn/the-ultimate-hockey-stick-buying-guide">The Ultimate Hockey Stick Buying Guide</a>. Ice Warehouse, <a href="https://www.icewarehouse.com/lc/sticks/how-to-select-a-hockey-stick-size-and-flex.html">How to Select a Hockey Stick Size &amp; Flex</a>. CCM and Warrior product sizing charts: <a href="https://www.icewarehouse.com/CCM_Jetspeed_FT9_Pro/descpage-JFT9P.html">Ice Warehouse, Jetspeed FT9 Pro</a> and <a href="https://warriorsupport.zendesk.com/hc/en-us/articles/41849269790355-Stick-Weights-Lengths-2024-QR6-RM3">Warrior Support, 2024 QR6 weights and lengths</a>. Fischer Hockey, <a href="https://fischerhockey.net/pages/stick-care-guide">Stick Care, Flex Cutting &amp; Taping Guide</a>. Live pricing and stock from Twig Deals, updated {upd:%b %-d, %Y, %-I:%M %p} ET.</p>
+</article>"""
 
 # Black Friday / Cyber Monday retail deals. Rebuilt by the regular collect-and-deploy run.
 # Sports Excellence is left out: its stock flag is untrustworthy (shown as "check store").
@@ -214,7 +328,7 @@ def page(title, body, desc="", head="", newsletter=True):
 <title>{e(title)}</title><meta name="description" content="{e(desc or TAGLINE)}"><meta name="theme-color" content="#0E0F11"><link rel="icon" href="/favicon.ico" sizes="any"><link rel="icon" type="image/png" sizes="32x32" href="/favicon-32.png"><link rel="apple-touch-icon" href="/apple-touch-icon.png"><meta property="og:type" content="website"><meta property="og:site_name" content="Twig Deals"><meta property="og:title" content="{e(title)}"><meta property="og:description" content="{e(desc or TAGLINE)}"><meta property="og:image" content="https://twigdeals.com/og.png"><meta property="og:image:width" content="1200"><meta property="og:image:height" content="630"><meta name="twitter:card" content="summary_large_image"><meta name="twitter:image" content="https://twigdeals.com/og.png">
 <link rel="preload" href="/fonts/BarlowCondensed-800.woff2" as="font" type="font/woff2" crossorigin>{promo_js}{RHEAD}<link rel="stylesheet" href="/style.css?v={CSS_V}">{head}</head><body>
 <header class="top"><div class="w bar"><a class="logo" href="/">{LOGO}</a>{RTOGGLE}<nav><a href="/sticks/">Sticks</a><a href="/curves/">Curve + flex</a><a href="/pro-stock/">Pro stock</a>{nav_bf}<a href="/guides/when-do-hockey-sticks-go-on-sale/">Sale calendar</a><a href="/about/">About</a><a class="nav-cta" href="#newsletter">Weekly drops</a></nav></div></header>
-<main><p class="w rnote">Canadian stores list prices in CAD and ship to the US; on their sites US visitors may see different prices or stock.</p>{body}{nl}</main><footer><div class="w foot"><div>{LOGO}<p>Hockey stick price tracker. Prices are pulled from retailer sites twice a day and can change; confirm on the store page before you buy. Some links earn us a commission at no cost to you. CAD and USD are shown as listed, not converted.</p><p>Stores tracked: {e(", ".join(n for _, n, _, _ in STORES))}. Pro stock page (listed separately): Pro Stock Hockey, Pro Stock North America, North Prostock, plus pro stock from HockeyStickMan, Ice Warehouse, TheHockeyShop.com, Just Hockey and Hockey Monkey.</p></div><div class="flinks"><a href="/sticks/">All sticks</a><a href="/curves/">Curve + flex</a><a href="/pro-stock/">Pro stock</a><a href="/black-friday/">Black Friday deals</a><a href="/guides/when-do-hockey-sticks-go-on-sale/">When sticks go on sale</a><a href="/about/">About + stores</a></div></div></footer>""" + DS_EMBED_JS + "</body></html>")
+<main><p class="w rnote">Canadian stores list prices in CAD and ship to the US; on their sites US visitors may see different prices or stock.</p>{body}{nl}</main><footer><div class="w foot"><div>{LOGO}<p>Hockey stick price tracker. Prices are pulled from retailer sites twice a day and can change; confirm on the store page before you buy. Some links earn us a commission at no cost to you. CAD and USD are shown as listed, not converted.</p><p>Stores tracked: {e(", ".join(n for _, n, _, _ in STORES))}. Pro stock page (listed separately): Pro Stock Hockey, Pro Stock North America, North Prostock, plus pro stock from HockeyStickMan, Ice Warehouse, TheHockeyShop.com, Just Hockey and Hockey Monkey.</p></div><div class="flinks"><a href="/sticks/">All sticks</a><a href="/curves/">Curve + flex</a><a href="/pro-stock/">Pro stock</a><a href="/black-friday/">Black Friday deals</a><a href="/guides/when-do-hockey-sticks-go-on-sale/">When sticks go on sale</a><a href="/guides/kids-stick-flex/">What flex for kids</a><a href="/about/">About + stores</a></div></div></footer>""" + DS_EMBED_JS + "</body></html>")
 
 def ds_form():
     # Official Beehiiv slim embed (free plan). Fallback link is hidden until the
@@ -658,8 +772,10 @@ def main():
 <p class="lede">Tracking {sum(1 for v in vl if not v["pro_stock"])} retail variants at {", ".join(stores) or "no retail store right now"}. New sticks and pro stock are kept separate, and lowest-ever counts new sticks only. {fxnote}</p>{ps_link(s, ps_by_model)}</div>{photo}</div>
 {rsw(figs_for(vl), figs_for([v for v in vl if v["currency"]=="CAD"]).replace("No stores", "No Canadian stores"), figs_for([v for v in vl if v["currency"]=="USD"]).replace("No stores", "No US stores"))}<h2 class="h2">Price history</h2>{chart(series)}<h2 class="h2">Every variant: senior first, cheapest in stock first</h2>
 <div class="tw"><table><thead><tr><th>Store</th><th>Size</th><th>Curve</th><th class="num">Flex</th><th>Hand</th><th class="num">Price</th><th class="num">Low</th><th>Stock</th><th></th></tr></thead><tbody>{tr}</tbody></table></div>
-{ds_box(anchor=True)}</div>'''
-        desc = f"Current and lowest-ever prices for the {b} {m} hockey stick by curve, flex and hand."
+{stick_about(s, b, m)}{ds_box(anchor=True)}</div>'''
+        note = STICK_NOTES.get(s) or {}
+        desc = note.get("description") or f"Current and lowest-ever prices for the {b} {m} hockey stick by curve, flex and hand."
+        title = note.get("title") or f"{b} {m} price tracker: lowest price by curve & flex | {SITE}"
         new = [v for v in vl if not v["pro_stock"]]
         # One Offer per store: its cheapest new (non-pro-stock) variant. Currency as the store lists it.
         per = {}
@@ -671,14 +787,14 @@ def main():
             o = {"@type": "Offer", "price": f'{v["price"]:.2f}', "priceCurrency": v["currency"], "url": v["url"], "seller": {"@type": "Organization", "name": STORE_NAMES[v["store"]]}, "itemCondition": "https://schema.org/NewCondition"}
             if v["available"] is not None: o["availability"] = "https://schema.org/" + ("InStock" if v["available"] else "OutOfStock")
             offers.append(o)
-        prod = {"@context": "https://schema.org", "@type": "Product", "name": f"{b} {m} hockey stick", "brand": {"@type": "Brand", "name": b}, "url": f"https://twigdeals.com/sticks/{s}/", "description": desc}
+        prod = {"@context": "https://schema.org", "@type": "Product", "name": f"{b} {m} hockey stick", "brand": {"@type": "Brand", "name": b}, "url": f"https://twigdeals.com/sticks/{s}/", "description": note.get("body") or desc}
         if ph: prod["image"] = "https://twigdeals.com" + ph["file"]
         curs = {o["priceCurrency"] for o in offers}
         if len(curs) == 1 and offers:
             ps = [float(o["price"]) for o in offers]
             prod["offers"] = {"@type": "AggregateOffer", "priceCurrency": curs.pop(), "lowPrice": f"{min(ps):.2f}", "highPrice": f"{max(ps):.2f}", "offerCount": len(offers), "offers": offers}
         elif offers: prod["offers"] = offers
-        write(f"/sticks/{s}/", page(f"{b} {m} price tracker: lowest price by curve & flex | {SITE}", body, desc, ld(prod), newsletter=False))
+        write(f"/sticks/{s}/", page(title, body, desc, ld(prod), newsletter=False))
 
     links = []
     for (c, f, sz), vl in sorted(combos.items()):
@@ -704,8 +820,12 @@ Source: <a href="https://www.reddit.com/r/hockeyplayers/comments/1kuauq1/best_ti
 <h2>3. Holiday and end-of-season sales</h2><p>Players point to holiday and end-of-season sales as the other good windows, and say last year's clearance is often cheaper than the current model ever gets. For this year's prices, see <a href="/black-friday/">Black Friday hockey stick deals 2026</a>.
 Sources: <a href="https://www.reddit.com/r/hockeyplayers/comments/szj2o9/best_time_to_buy_new_hockey_gear/">r/hockeyplayers: best time to buy new gear</a>, <a href="https://www.reddit.com/r/hockeyplayers/comments/18pdf4g/really_how_much_should_a_stick_cost/">r/hockeyplayers: how much should a stick cost</a>.</p>
 <h2>4. Buy last year's flagship or pro stock</h2><p>Many players aim for $150–$250 by buying the previous flagship on clearance or pro stock sticks instead of paying $350–$400+ for the newest model (same threads as above).</p>
-<h2>How to use Twig Deals</h2><p>Open your stick's page to see current prices by curve, flex and hand at every tracked store, along with the lowest price we've seen. Or browse <a href="/curves/">by curve and flex</a>, or this year's <a href="/black-friday/">Black Friday deals</a>. Sign up below for the weekly deals email.</p></article>"""
+<h2>How to use Twig Deals</h2><p>Open your stick's page to see current prices by curve, flex and hand at every tracked store, along with the lowest price we've seen. Or browse <a href="/curves/">by curve and flex</a>, or this year's <a href="/black-friday/">Black Friday deals</a>. For kids&rsquo; sizing, see <a href="/guides/kids-stick-flex/">what flex hockey stick your kid should use</a>. Sign up below for the weekly deals email.</p></article>"""
     write("/guides/when-do-hockey-sticks-go-on-sale/", page(f"When do hockey sticks go on sale? | {SITE}", guide, "When hockey sticks go on sale: new-model launches, summer clearance and holiday sales, with sources."))
+    write("/guides/kids-stick-flex/", page(
+        "What Flex Hockey Stick Should My Kid Use? Size & Flex Chart | " + SITE,
+        kids_flex_guide(live, combos, upd),
+        "How to pick the right hockey stick flex for kids: half-body-weight rule, youth-to-senior flex chart, cutting math, kick point basics, and live Twig Deals prices."))
     # About: what we track and how. TwigDealsBot's user agent points here.
     srows = "".join(f'<li><a href="{e(u)}" rel="noopener"><span>{c}</span> {e(n)}</a></li>' for i, n, u, c in STORES)
     about = f"""<article class="w page prose"><p class="kicker">About</p><h1>How Twig Deals works</h1>
@@ -743,6 +863,7 @@ Currently tracking {len(models)} stick models and {len(live):,} live variants (s
 - [All tracked sticks](https://twigdeals.com/sticks/): one page per model with every variant, current price, lowest-ever price and stock at each store
 - [Deals by curve and flex](https://twigdeals.com/curves/)
 - [When do hockey sticks go on sale?](https://twigdeals.com/guides/when-do-hockey-sticks-go-on-sale/)
+- [What flex hockey stick should my kid use?](https://twigdeals.com/guides/kids-stick-flex/)
 - [About and methodology](https://twigdeals.com/about/)
 - [Sitemap](https://twigdeals.com/sitemap.xml)
 
