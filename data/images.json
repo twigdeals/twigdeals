@@ -702,6 +702,10 @@
   "v": 2,
   "w": 800
  },
+ "ccm-tacks-as-v-team": {
+  "rejected": [],
+  "v": 3
+ },
  "ccm-tacks-as-vi": {
   "file": "/img/models/ccm-tacks-as-vi.webp",
   "h": 800,
