@@ -200,14 +200,8 @@
   "w": 796
  },
  "ccm-jetspeed-ft6-team": {
-  "file": "/img/models/ccm-jetspeed-ft6-team.webp",
-  "h": 697,
   "rejected": [],
-  "size": null,
-  "src": "https://cdn.shopify.com/s/files/1/0314/1049/files/FT6Team.png?v=1691082207",
-  "store": "hockeystickman",
-  "v": 3,
-  "w": 697
+  "v": 3
  },
  "ccm-jetspeed-ft655": {
   "rejected": [
